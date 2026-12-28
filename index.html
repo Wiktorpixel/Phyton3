@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Edytor Python 3</title>
+<meta name="claude:search" content="Edytor i interpreter Pythona 3 (Skulpt) działający w przeglądarce. Wpisujesz kod, klikasz Uruchom i widzisz wynik w konsoli obok; obsługuje input() i int(input()) z polem do wpisywania odpowiedzi. Ciemny edytor z kolorowaniem składni, numerami linii, gotowymi przykładami i listą podstawowych instrukcji (print, input, int(input()), if, for, while) do wstawiania jednym kliknięciem oraz przyciskiem do usuwania kodu. Osobny przycisk Moje instrukcje pozwala zapisywać własne fragmenty kodu, a profile pozwalają kilku osobom mieć osobny kod i instrukcje. Podobny do IDLE albo online Python compilera.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=JetBrains+Mono:wght@400;600;800&family=VT323&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f6f9,#121316);--ink:light-dark(#14171c,#e9ecf1);--mut:light-dark(#5b6472,#98a1ae);--blue:#3776ab;--yel:#ffd43b;--ed:#1d1f24;--edink:#e6e8ec;--line:light-dark(#d9dee5,#2a2d33);--card:light-dark(#fff,#1a1c20)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip;min-height:100vh;display:flex;flex-direction:column}
+button,select{font:inherit;font-size:15px;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 16px;cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{background:var(--blue);color:#fff;padding:14px clamp(16px,3vw,28px);display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+header h1{margin:0;font-weight:800;font-size:clamp(24px,4vw,34px);line-height:1.05;display:flex;align-items:center;gap:12px;margin-inline-end:auto}
+.logo{width:40px;height:40px;flex:none}
+#run{background:var(--yel);color:#1b1b1b;border:0;font-weight:800;padding:0 22px}
+#run:disabled{opacity:.6;cursor:wait}
+#stop{background:#c62828;color:#fff;border:0;font-weight:700}
+#stop[hidden]{display:none}
+header select,header .ghost{background:rgba(255,255,255,.14);color:#fff;border-color:rgba(255,255,255,.35)}
+header select option{color:#111}
+</style>
+<header>
+  <canvas id="matrix" aria-hidden="true"></canvas>
+  <h1><span class="pr">root@python:~$</span> python3<b class="cur">_</b></h1>
+  <button id="profBtn" class="ghost prof" aria-haspopup="dialog"><i class="dot" id="profDot"></i><span id="profName"></span></button>
+  <button id="libBtn" class="ghost" aria-controls="lib" aria-expanded="false">Instrukcje</button>
+  <button id="myBtn" class="ghost" aria-controls="lib" aria-expanded="false">Moje instrukcje</button>
+  <select id="ex" aria-label="Przykłady"><option value="">Przykłady…</option></select>
+  <button id="clear" class="ghost">Wyczyść konsolę</button>
+  <button id="stop" hidden>■ Stop</button>
+  <button id="run" disabled>▶ Uruchom</button>
+</header>
+
+<style>
+main{flex:1;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:0;min-height:0}
+@media(max-width:820px){main{grid-template-columns:minmax(0,1fr)}}
+.pane{display:flex;flex-direction:column;min-height:0}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 16px;font-size:13px;color:var(--mut);border-bottom:1px solid var(--line);background:var(--card)}
+.bar b{color:var(--ink);font-size:14px}
+.del{min-height:36px;padding:0 14px;font-size:14px;font-weight:700;color:#c62828;border-color:#e3a5a5;background:transparent}
+.del.sure{background:#c62828;color:#fff;border-color:#c62828}
+#edwrap{flex:1;background:var(--ed);min-height:340px;position:relative}
+#code{width:100%;height:100%;min-height:340px;background:var(--ed);color:var(--edink);border:0;padding:12px;font:15px/1.6 'JetBrains Mono',monospace;resize:none}
+.CodeMirror{height:100%;min-height:340px;position:absolute;inset:0;background:var(--ed);color:var(--edink);font:15px/1.6 'JetBrains Mono',ui-monospace,monospace}
+@media(max-width:820px){#edwrap,.CodeMirror{min-height:300px;height:42vh;position:relative}}
+.CodeMirror-gutters{background:#17191d;border-right:1px solid #2b2e35}
+.CodeMirror-linenumber{color:#5f6672}
+.CodeMirror-cursor{border-left:2px solid var(--yel)}
+.CodeMirror-selected,.CodeMirror-focused .CodeMirror-selected{background:#33415a!important}
+.CodeMirror-activeline-background{background:#23262c}
+.cm-keyword{color:#ff8fb1}.cm-builtin{color:#7cc4ff}.cm-string{color:#b5e48c}.cm-number{color:#ffd43b}.cm-comment{color:#7a8291;font-style:italic}.cm-def{color:#ffb86b}.cm-variable-2{color:#e6e8ec}.cm-operator{color:#c3c8d2}.cm-property{color:#a6d4ff}
+.CodeMirror-matchingbracket{color:#fff!important;background:#3c4350}
+.console-pane{border-left:1px solid var(--line)}
+@media(max-width:820px){.console-pane{border-left:0;border-top:1px solid var(--line)}}
+#prog{height:6px;background:#2a2d33;overflow:hidden}#prog i{display:block;height:100%;width:35%;background:var(--yel);animation:slide 1.3s ease-in-out infinite}@keyframes slide{from{transform:translateX(-100%)}to{transform:translateX(300%)}}#prog[hidden]{display:none}
+#out{flex:1;margin:0;padding:14px 16px;background:#0f1013;color:#e6e8ec;font:15px/1.6 'JetBrains Mono',ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;overflow-y:auto;min-height:260px}
+#out .in{color:#ffd43b}
+#out .err{color:#ff7b7b}
+#out .sys{color:#7a8291;font-style:italic}
+#out .hint{display:block;margin-top:8px;padding:10px 12px;border-left:3px solid #ffd43b;background:#1c1d14;color:#f3e9b5;font-family:Archivo,system-ui,sans-serif;font-size:15px;white-space:normal}
+#out input{font:inherit;font-size:16px;color:#ffd43b;background:#1b1d22;border:1px solid #3a3f48;border-radius:6px;padding:2px 8px;min-width:8ch;width:min(100%,24ch)}
+.tip{font-size:13px;color:var(--mut);padding:10px 16px;background:var(--card);border-top:1px solid var(--line)}
+kbd{font:12px 'JetBrains Mono',monospace;border:1px solid var(--line);border-radius:4px;padding:1px 5px}
+</style>
+<main>
+  <section class="pane">
+    <div class="bar"><b>program.py</b><button id="del" class="del">Usuń kod</button></div>
+    <div id="edwrap"><textarea id="code" spellcheck="false" aria-label="Kod Pythona"></textarea></div>
+  </section>
+  <section class="pane console-pane">
+    <div class="bar"><b>Konsola</b><span id="state">Ładuję Pythona…</span></div>
+    <div class="vars">
+      <div class="vhead">Zmienne <small id="vnote">po uruchomieniu programu</small></div>
+      <div class="vbody" id="vars"><div class="vempty">Tu pojawią się Twoje zmienne i ich wartości.</div></div>
+    </div>
+    <div id="prog" role="progressbar" aria-label="Ładowanie Pythona"><i></i></div>
+    <pre id="out" aria-live="polite"><span class="sys">Ładuję Pythona 3…</span></pre>
+    <div class="tip"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> uruchamia program. Gdy program pyta o coś przez <code>input()</code>, wpisz odpowiedź w konsoli i naciśnij <kbd>Enter</kbd>.</div>
+  </section>
+</main>
+
+<style>
+#lib{position:fixed;top:0;right:0;bottom:0;width:min(460px,100%);background:var(--card);border-left:1px solid var(--line);box-shadow:-16px 0 40px rgba(0,0,0,.28);transform:translateX(105%);transition:transform .22s ease;z-index:50;display:flex;flex-direction:column}
+#lib.open{transform:none}
+#lib [hidden]{display:none!important}
+.lhead{background:var(--blue);color:#fff;padding:14px 16px;display:flex;align-items:center;gap:10px}
+.lhead h2{margin:0;font-size:24px;font-weight:800;line-height:1.05;margin-inline-end:auto}
+.lhead button{background:rgba(255,255,255,.14);color:#fff;border-color:rgba(255,255,255,.35)}
+.lsearch{padding:12px 16px 6px}
+.lsearch input{width:100%;font:inherit;font-size:16px;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+#cats{display:flex;gap:6px;padding:6px 16px 12px;overflow-x:auto;border-bottom:1px solid var(--line)}
+#cats button{flex:none;min-height:36px;padding:0 12px;font-size:14px;border-radius:999px}
+#cats button[aria-pressed=true]{background:var(--blue);color:#fff;border-color:var(--blue)}
+#items{flex:1;overflow-y:auto;padding:8px 16px 24px}
+#items h3{font-size:13px;color:var(--mut);margin:18px 0 6px;font-weight:700}
+.it{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:10px;background:var(--bg)}
+.it-top{display:flex;align-items:flex-start;gap:10px}
+.it-top div{flex:1}
+.it b{display:block;font-size:16px}
+.it p{margin:2px 0 0;font-size:14px;color:var(--mut)}
+.it pre{margin:8px 0 0;padding:8px 10px;border-radius:8px;background:var(--ed);color:#e6e8ec;font:13.5px/1.5 'JetBrains Mono',monospace;overflow-x:auto;white-space:pre}
+.it button{background:var(--yel);color:#1b1b1b;border:0;font-weight:800;min-height:40px;padding:0 14px;flex:none}
+.add[hidden]{display:none!important}
+.add{padding:12px 16px;border-bottom:1px solid var(--line)}
+.addbtn{width:100%;font-weight:700;border-style:dashed}
+#addForm{display:grid;gap:10px}#addForm[hidden]{display:none}
+#addForm label{display:grid;gap:4px;font-size:14px;color:var(--mut)}
+#addForm input,#addForm textarea{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+#addForm textarea{font-family:'JetBrains Mono',monospace;font-size:15px;resize:vertical}
+.frow{display:flex;gap:8px}.frow .save{background:var(--blue);color:#fff;border:0;font-weight:700;flex:1}
+.it.mine{border-color:var(--blue)}
+.it .rm.sure{background:#c62828;color:#fff}
+.it .rm{margin-top:8px;min-height:34px;font-size:13px;font-weight:600;background:transparent;color:#c62828;border:1px solid #e3a5a5}
+#items .none{color:var(--mut);padding:20px 0}
+#profDlg{position:fixed;inset:0;background:rgba(0,0,0,.55);display:grid;place-items:center;z-index:70;padding:16px}
+#profDlg[hidden]{display:none}
+.pbox{background:var(--card);color:var(--ink);border-radius:16px;width:min(420px,100%);max-height:90vh;overflow-y:auto;padding:20px;box-shadow:0 20px 60px rgba(0,0,0,.35)}
+.pbox h2{margin:0 0 14px;font-size:30px;font-weight:800;line-height:1.05}
+.plist{display:grid;gap:8px}
+.prow{display:flex;gap:8px}
+.prow .pick{flex:1;display:flex;align-items:center;gap:12px;justify-content:flex-start;font-weight:700;font-size:17px;min-height:54px;text-align:start}
+.prow .pick[aria-current=true]{border:2px solid var(--blue);background:var(--bg)}
+.prow .pick small{margin-inline-start:auto;font-weight:600;color:var(--blue);font-size:13px}
+.dot{width:16px;height:16px;border-radius:50%;flex:none;display:inline-block;border:2px solid rgba(0,0,0,.15)}
+.prow .pdel{color:#c62828;border-color:#e3a5a5;background:transparent;font-size:14px}
+.prow .pdel.sure{background:#c62828;color:#fff}
+.padd{display:flex;gap:8px;margin-top:14px}
+.padd input{flex:1;font:inherit;font-size:16px;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.padd button{background:var(--blue);color:#fff;border:0;font-weight:700}
+.pclose{margin-top:12px;width:100%}
+.prof{display:inline-flex;align-items:center;gap:8px;font-weight:700}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1b1b1b;color:#fff;padding:10px 18px;border-radius:999px;font-size:15px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:60}
+#toast.show{opacity:1}
+</style>
+<aside id="lib" aria-label="Biblioteczka instrukcji" aria-hidden="true">
+  <div class="lhead"><h2 id="ltitle">Podstawowe instrukcje</h2><button id="libClose" aria-label="Zamknij">✕</button></div>
+  <div class="add" id="addBox">
+    <button id="addBtn" class="addbtn">+ Dodaj własną instrukcję</button>
+    <form id="addForm" hidden>
+      <label>Nazwa<input id="fn" required maxlength="60" placeholder="np. Pytanie o wiek"></label>
+      <label>Opis (nieobowiązkowy)<input id="fd" maxlength="120" placeholder="Co robi ta instrukcja?"></label>
+      <label>Kod<textarea id="fc" required rows="4" spellcheck="false" placeholder='wiek = int(input("Ile masz lat? "))'></textarea></label>
+      <div class="frow"><button type="submit" class="save">Zapisz</button><button type="button" id="fcancel">Anuluj</button></div>
+    </form>
+  </div>
+  <div class="lsearch" hidden><input id="lq" type="search" placeholder="Szukaj, np. pętla, lista, losowa…" aria-label="Szukaj instrukcji"></div>
+  <div id="cats" role="toolbar" aria-label="Kategorie" hidden></div>
+  <div id="items"></div>
+</aside>
+<div id="profDlg" hidden role="dialog" aria-modal="true" aria-labelledby="ptitle">
+  <div class="pbox">
+    <h2 id="ptitle">Kto hakuje?</h2>
+    <div class="plist" id="plist"></div>
+    <form class="padd" id="padd"><input id="pname" maxlength="20" placeholder="Imię nowej osoby" aria-label="Imię nowego profilu" autocomplete="off"><button type="submit">Dodaj</button></form>
+    <button class="pclose" id="pclose">Zamknij</button>
+  </div>
+</div>
+<div id="toast" role="status"></div>
+
+<style>
+/* ===== Motyw hakerski ===== */
+:root,:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark;--bg:#000;--ink:#b6ffc9;--mut:#3e9a5c;--blue:#00ff66;--yel:#00ff66;--ed:#020904;--edink:#a8ffbf;--line:#0d3a1c;--card:#030c06;--g:#00ff66;--glow:0 0 6px rgba(0,255,102,.55)}
+body{font-family:'JetBrains Mono',ui-monospace,monospace;background:#000;color:var(--ink)}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:200;background:repeating-linear-gradient(0deg,rgba(0,0,0,.18) 0 1px,transparent 1px 3px)}
+button,select{font-family:'JetBrains Mono',monospace;background:#000;color:var(--g);border:1px solid var(--g);border-radius:4px;text-shadow:var(--glow)}
+button:hover,select:hover{background:#062b13}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--g);outline-offset:2px}
+header{background:#000;color:var(--g);border-bottom:1px solid var(--g);box-shadow:0 0 18px rgba(0,255,102,.25);position:relative;overflow:hidden}
+header>*:not(canvas){position:relative;z-index:1}
+#matrix{position:absolute;inset:0;width:100%;height:100%;opacity:.28;z-index:0}
+header h1{font-family:VT323,'JetBrains Mono',monospace;font-weight:400;font-size:clamp(30px,5vw,44px);letter-spacing:.02em;color:var(--g);text-shadow:0 0 10px rgba(0,255,102,.8);gap:10px}
+header h1 .pr{color:#7dffb0;opacity:.75}
+.cur{animation:blink 1s steps(1) infinite;font-weight:400}@keyframes blink{50%{opacity:0}}
+header select,header .ghost{background:rgba(0,0,0,.7);color:var(--g);border-color:var(--g)}
+header select option{color:var(--g);background:#000}
+#run{background:var(--g);color:#000;text-shadow:none;box-shadow:0 0 14px rgba(0,255,102,.6)}
+#run:hover{background:#5dff9a}
+#stop{background:#000;color:#ff3355;border:1px solid #ff3355;text-shadow:0 0 6px rgba(255,51,85,.6)}
+.bar{background:#000;border-color:var(--line);color:var(--mut)}
+.bar b{color:var(--g);text-shadow:var(--glow)}
+.bar b::before{content:"> ";opacity:.6}
+.del{color:#ff3355;border-color:#ff3355;text-shadow:none}
+.del.sure{background:#ff3355;color:#000}
+.console-pane{border-color:var(--g)}
+#prog{background:#04140a}#prog i{background:var(--g);box-shadow:var(--glow)}
+#out{background:#000;color:var(--g);text-shadow:0 0 4px rgba(0,255,102,.45)}
+#out .in{color:#fff;font-weight:600;text-shadow:none}
+#out .err{color:#ff3355;text-shadow:0 0 4px rgba(255,51,85,.5)}
+#out .sys{color:#2f8a4c;font-style:normal}
+#out .hint{background:#031408;border-left-color:var(--g);color:#b6ffc9;font-family:'JetBrains Mono',monospace;text-shadow:none}
+#out input{background:#000;color:#fff;border:1px solid var(--g);border-radius:2px;caret-color:var(--g)}
+.tip{background:#000;color:var(--mut);border-color:var(--line)}
+kbd{border-color:var(--g);color:var(--g)}
+.CodeMirror{background:var(--ed);color:var(--edink)}
+.CodeMirror-gutters{background:#000;border-right:1px solid var(--line)}
+.CodeMirror-linenumber{color:#1f6b38}
+.CodeMirror-cursor{border-left:2px solid var(--g)}
+.CodeMirror-activeline-background{background:#06180c}
+.CodeMirror-selected,.CodeMirror-focused .CodeMirror-selected{background:#0d4a22!important}
+.cm-keyword{color:#00ff66;font-weight:800}.cm-builtin{color:#fff;font-weight:600}.cm-string{color:#e8ff5a}.cm-number{color:#ff9f43}.cm-comment{color:#2f7a45;font-style:italic}.cm-def{color:#fff}.cm-variable{color:#a8ffbf}.cm-variable-2{color:#a8ffbf}.cm-operator{color:#7dffb0}.cm-property{color:#fff}
+.CodeMirror-matchingbracket{color:#000!important;background:var(--g)}
+#lib{background:#020904;border-left:1px solid var(--g);box-shadow:-10px 0 30px rgba(0,255,102,.15)}
+.lhead{background:#000;color:var(--g);border-bottom:1px solid var(--g)}
+.lhead h2{font-family:VT323,monospace;font-weight:400;font-size:34px;text-shadow:0 0 8px rgba(0,255,102,.7)}
+.lhead button{background:#000;color:var(--g);border-color:var(--g)}
+.it{background:#000;border-color:var(--line);border-radius:4px}
+.it.mine{border-color:var(--g)}
+.it b{color:var(--g)}
+.it pre{background:#020904;color:#a8ffbf;border:1px solid var(--line);border-radius:2px}
+.it button{background:var(--g);color:#000;text-shadow:none}
+.it .rm{color:#ff3355;border-color:#ff3355;background:#000}
+.it .rm.sure{background:#ff3355;color:#000}
+#items h3{color:var(--mut)}#items h3::before{content:"// "}
+.addbtn{border-style:dashed}
+#addForm input,#addForm textarea,.padd input,.lsearch input{background:#000;color:var(--ink);border:1px solid var(--line);border-radius:2px}
+.frow .save,.padd button{background:var(--g);color:#000;text-shadow:none}
+#profDlg{background:rgba(0,20,8,.75)}
+.pbox{background:#000;border:1px solid var(--g);border-radius:4px;box-shadow:0 0 40px rgba(0,255,102,.25)}
+.pbox h2{font-family:VT323,monospace;font-weight:400;font-size:40px;color:var(--g);text-shadow:0 0 8px rgba(0,255,102,.7)}
+.prow .pick[aria-current=true]{border:2px solid var(--g);background:#062b13}
+.prow .pick small{color:var(--g)}
+.prow .pdel{color:#ff3355;border-color:#ff3355}.prow .pdel.sure{background:#ff3355;color:#000}
+#toast{background:#000;color:var(--g);border:1px solid var(--g);box-shadow:0 0 14px rgba(0,255,102,.4);font-family:'JetBrains Mono',monospace}
+.vars{background:#000;border-bottom:1px solid var(--line)}
+.vhead{padding:8px 16px 4px;font-size:13px;color:var(--g);text-shadow:var(--glow)}
+.vhead small{color:var(--mut);text-shadow:none;margin-inline-start:6px}
+.vbody{max-height:26vh;overflow-y:auto;padding:0 16px 10px;font:14px/1.5 'JetBrains Mono',monospace}
+.vrow{display:grid;grid-template-columns:minmax(0,9em) 7.5em minmax(0,1fr);gap:10px;padding:4px 0;border-top:1px dashed var(--line);align-items:baseline}
+.vrow b{color:var(--g);overflow-wrap:anywhere}
+.vrow i{font-style:normal;font-size:12px;color:var(--mut)}
+.vrow code{color:#fff;overflow-wrap:anywhere}
+.vsub{margin-top:8px;padding-top:6px;border-top:1px solid var(--line);font-size:12px;color:var(--mut)}
+.vin b{color:#e8ff5a}
+.vempty{color:#2f8a4c;font-size:13px;padding:2px 0}
+@media (prefers-reduced-motion:reduce){#matrix{display:none}}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/skulpt@1.2.0/dist/skulpt.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/skulpt@1.2.0/dist/skulpt-stdlib.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/python/python.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/matchbrackets.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/closebrackets.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/selection/active-line.min.js"></script>
+<script>
+{
+const EXAMPLES = {
+  'Dodawanie liczb': `# Witaj w edytorze Python 3!
+imie = input("Jak masz na imię? ")
+a = int(input("Podaj pierwszą liczbę: "))
+b = int(input("Podaj drugą liczbę: "))
+print(f"Cześć {imie}! {a} + {b} = {a + b}")
+`,
+  'Zgadnij liczbę': `import random
+
+tajna = random.randint(1, 100)
+proby = 0
+print("Wymyśliłem liczbę od 1 do 100. Zgadnij!")
+
+while True:
+    strzal = int(input("Twój strzał: "))
+    proby += 1
+    if strzal < tajna:
+        print("Za mało!")
+    elif strzal > tajna:
+        print("Za dużo!")
+    else:
+        print(f"Brawo! Zgadłeś w {proby} próbach.")
+        break
+`,
+  'Tabliczka mnożenia': `n = int(input("Do ilu tabliczka mnożenia? "))
+
+for i in range(1, n + 1):
+    for j in range(1, n + 1):
+        print(f"{i * j:4}", end="")
+    print()
+`,
+  'Kalkulator': `def oblicz(a, znak, b):
+    if znak == "+":
+        return a + b
+    if znak == "-":
+        return a - b
+    if znak == "*":
+        return a * b
+    if znak == "/":
+        return a / b
+    return "nie znam takiego znaku"
+
+a = int(input("Pierwsza liczba: "))
+znak = input("Działanie (+ - * /): ")
+b = int(input("Druga liczba: "))
+print("Wynik:", oblicz(a, znak, b))
+`,
+  'Średnia ocen': `ile = int(input("Ile masz ocen? "))
+suma = 0
+for i in range(ile):
+    ocena = int(input(f"Ocena nr {i + 1}: "))
+    suma += ocena
+print(f"Średnia: {suma / ile:.2f}")
+`
+};
+
+const $ = id => document.getElementById(id);
+const prog = $('prog'), out = $('out'), runBtn = $('run'), stopBtn = $('stop'), state = $('state');
+let ready = false, running = false, stopReq = false, pending = null, vTimer, typed = [];
+
+// Editor
+// Profile
+const LS = {
+  get(k) { try { return localStorage.getItem(k); } catch (_) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (_) {} },
+  del(k) { try { localStorage.removeItem(k); } catch (_) {} }
+};
+const COLORS = ['#ffd43b', '#4fc3f7', '#81c784', '#ff8a65', '#ce93d8', '#f06292', '#4db6ac', '#ffb74d'];
+const START_CODE = '# Nowy profil – napisz tu swój pierwszy program!\nimie = input("Jak masz na imię? ")\nprint("Cześć,", imie)\n';
+let P = null;
+try { P = JSON.parse(LS.get('py3-profiles')); } catch (_) {}
+if (!P || !Array.isArray(P.list) || !P.list.length) {
+  P = { list: [{ id: 'p1', name: 'Wiktor', c: COLORS[0] }], cur: 'p1', n: 1 };
+  const oc = LS.get('py3-code'), om = LS.get('py3-mylib');
+  if (oc !== null) LS.set('py3-code:p1', oc);
+  if (om !== null) LS.set('py3-mylib:p1', om);
+  LS.set('py3-profiles', JSON.stringify(P));
+}
+if (!P.list.some(p => p.id === P.cur)) P.cur = P.list[0].id;
+const saveP = () => LS.set('py3-profiles', JSON.stringify(P));
+const curP = () => P.list.find(p => p.id === P.cur);
+const saved = LS.get('py3-code:' + P.cur);
+$('code').value = saved !== null ? saved : EXAMPLES['Dodawanie liczb'];
+let cm = null;
+if (window.CodeMirror) {
+  cm = CodeMirror.fromTextArea($('code'), {
+    mode: 'python', lineNumbers: true, indentUnit: 4, tabSize: 4, matchBrackets: true,
+    autoCloseBrackets: true, styleActiveLine: true, lineWrapping: false,
+    extraKeys: {
+      Tab: c => c.somethingSelected() ? c.indentSelection('add') : c.replaceSelection('    ', 'end'),
+      'Shift-Tab': c => c.indentSelection('subtract'),
+      'Ctrl-Enter': () => start(), 'Cmd-Enter': () => start()
+    }
+  });
+} else {
+  $('code').addEventListener('keydown', e => {
+    if (e.key === 'Tab') { e.preventDefault(); const t = e.target, s = t.selectionStart; t.setRangeText('    ', s, t.selectionEnd, 'end'); }
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); start(); }
+  });
+}
+const getCode = () => cm ? cm.getValue() : $('code').value;
+const setCode = v => cm ? cm.setValue(v) : ($('code').value = v);
+const save = () => LS.set('py3-code:' + P.cur, getCode());
+cm ? cm.on('change', save) : $('code').addEventListener('input', save);
+
+$('ex').innerHTML += Object.keys(EXAMPLES).map(k => `<option>${k}</option>`).join('');
+$('ex').addEventListener('change', e => { if (e.target.value) { setCode(EXAMPLES[e.target.value]); save(); } e.target.value = ''; });
+
+// Python (Skulpt)
+function fail(msg) {
+  state.textContent = 'Błąd'; prog.hidden = true;
+  out.innerHTML = '<span class="err">Nie udało się załadować Pythona. Sprawdź internet i odśwież stronę.</span>\n<span class="sys">' + esc(msg) + '</span>';
+}
+function boot() {
+  if (!window.Sk || !Sk.builtinFiles) { fail('Brak plików Skulpt'); return; }
+  Sk.configure({
+    output: t => write(t, 'out'),
+    read: f => { if (Sk.builtinFiles.files[f] === undefined) throw new Error("Nie ma modułu: " + f); return Sk.builtinFiles.files[f]; },
+    __future__: Sk.python3,
+    inputfun: () => new Promise(resolve => { showVars('czeka na input'); askInput(resolve); }),
+    inputfunTakesPrompt: false,
+    killableWhile: true, killableFor: true, yieldLimit: 100
+  });
+  Sk.execLimit = null;
+  prog.hidden = true; ready = true; runBtn.disabled = false; state.textContent = 'Gotowe';
+  out.innerHTML = '<span class="sys">Kliknij ▶ Uruchom, żeby odpalić program.</span>';
+}
+function write(t, cls) {
+  if (cls === 'out') out.appendChild(document.createTextNode(t));
+  else { const sp = document.createElement('span'); sp.className = cls; sp.textContent = t; out.appendChild(sp); }
+  out.scrollTop = out.scrollHeight;
+}
+function askInput(resolve) {
+  state.textContent = 'Czeka na odpowiedź';
+  const inp = document.createElement('input');
+  inp.setAttribute('aria-label', 'Twoja odpowiedź'); inp.autocomplete = 'off';
+  out.appendChild(inp); inp.focus(); out.scrollTop = out.scrollHeight;
+  pending = { inp, resolve };
+  inp.addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return;
+    const v = inp.value; inp.remove(); write(v + '\n', 'in'); typed.push(v);
+    pending = null; state.textContent = 'Działa…'; resolve(v);
+    setTimeout(() => { try { showVars('program działa…'); } catch (_) {} }, 30);
+  });
+}
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+function hint(type, msg) {
+  if (/invalid literal for int/.test(msg)) return 'Wpisałeś coś, co nie jest liczbą całkowitą. <code>int()</code> zamienia na liczbę tylko same cyfry, np. 12 albo -5 (bez liter, spacji i przecinków).';
+  if (/could not convert string to float/.test(msg)) return 'Wpisany tekst nie jest liczbą. Do liczb z ułamkiem użyj kropki, np. 3.5.';
+  if (type === 'ZeroDivisionError') return 'Dzielenie przez zero! Nie da się podzielić liczby przez 0.';
+  if (type === 'NameError') return 'Używasz nazwy, której Python nie zna. Sprawdź literówki i czy zmienna została wcześniej utworzona.';
+  if (type === 'IndentationError' || type === 'TabError') return 'Problem z wcięciami. Linie wewnątrz if, for, while i def muszą mieć takie samo wcięcie (4 spacje).';
+  if (type === 'SyntaxError') return 'Błąd w zapisie kodu. Sprawdź dwukropki po if/for/while, nawiasy i cudzysłowy.';
+  if (type === 'TypeError' && /can only concatenate str/.test(msg)) return 'Próbujesz dodać tekst do liczby. Zamień liczbę na tekst przez <code>str()</code> albo użyj f-stringa: <code>f"Wynik: {x}"</code>.';
+  if (type === 'TypeError' && /unsupported operand/.test(msg)) return 'Działanie na złych typach – może zapomniałeś <code>int()</code> przy <code>input()</code>?';
+  if (type === 'IndexError') return 'Sięgasz po element listy, którego nie ma (za duży numer).';
+  if (type === 'TimeoutError') return 'Program działał za długo. Pewnie to pętla bez końca – sprawdź warunek w <code>while</code>.';
+  if (type === 'TooLong') return 'Program działał ponad 5 sekund, więc go zatrzymałem. Pewnie to pętla bez końca – sprawdź warunek w <code>while</code>.';
+  if (type === 'TooMuch') return 'Program wypisał bardzo dużo tekstu – pewnie pętla bez końca.';
+  return '';
+}
+
+const TYPES = { int: 'liczba', float: 'ułamek', str: 'tekst', bool: 'prawda/fałsz', list: 'lista', tuple: 'krotka', dict: 'słownik', set: 'zbiór', NoneType: 'nic' };
+function showVars(note) {
+  $('vnote').textContent = note || '';
+  const g = Sk.globals, box = $('vars');
+  const rows = [];
+  if (g) for (const k of Object.keys(g)) {
+    const name = k.replace(/_\$rn\$$/, '');
+    if (name.startsWith('__')) continue;
+    const v = g[k];
+    if (!v || v instanceof Sk.builtin.module || v instanceof Sk.builtin.func || v instanceof Sk.builtin.type) continue;
+    let t = '', r = '';
+    try { t = Sk.abstr.typeName(v); } catch (_) {}
+    if (t === 'function' || t === 'module' || t === 'type' || t === 'builtin_function_or_method') continue;
+    try { r = Sk.misceval.objectRepr(v); r = (r && r.v !== undefined) ? r.v : String(r); } catch (_) { r = '?'; }
+    if (r.length > 120) r = r.slice(0, 117) + '…';
+    rows.push(`<div class="vrow"><b>${esc(name)}</b><i>${esc(TYPES[t] || t)}</i><code>${esc(r)}</code></div>`);
+  }
+  let html = rows.length ? rows.join('') : '<div class="vempty">' + (g ? 'Brak zmiennych.' : 'Tu pojawią się Twoje zmienne i ich wartości.') + '</div>';
+  if (typed.length) html += '<div class="vsub">Wpisane w input()</div>' + typed.map((t, i) => `<div class="vrow vin"><b>input nr ${i + 1}</b><i>tekst</i><code>${esc("'" + t + "'")}</code></div>`).join('');
+  if (box._h !== html) { box.innerHTML = html; box._h = html; }
+}
+function finish(err) {
+  clearInterval(vTimer);
+  try { showVars(err === 'STOP' || stopReq ? 'zatrzymano' : err ? 'w chwili błędu' : 'po zakończeniu'); } catch (_) {}
+  running = false; runBtn.disabled = false; stopBtn.hidden = true;
+  if (pending) { pending.inp.remove(); pending = null; }
+  if (err === 'STOP' || stopReq) { write('\n■ Program zatrzymany.\n', 'err'); state.textContent = 'Zatrzymano'; return; }
+  if (err) {
+    let type = '', msg = '';
+    if (err instanceof Sk.builtin.BaseException) {
+      type = err.tp$name;
+      msg = err.toString();
+      const tb = err.traceback && err.traceback[0];
+      if (tb && !/line \d/.test(msg)) msg += ' (linia ' + tb.lineno + ')';
+    } else msg = String(err);
+    if (out.textContent && !out.textContent.endsWith('\n')) write('\n', 'out');
+    write(msg.replace(/ on line (\d+)/, ' (linia $1)') + '\n', 'err');
+    state.textContent = 'Błąd';
+    const h = hint(type, msg);
+    if (h) out.insertAdjacentHTML('beforeend', `<span class="hint">💡 ${h}</span>`);
+  } else {
+    state.textContent = 'Zakończono';
+    write((out.textContent && !out.textContent.endsWith('\n') ? '\n' : '') + '— program zakończony —', 'sys');
+  }
+  out.scrollTop = out.scrollHeight;
+}
+
+function start() {
+  if (!ready || running) return;
+  out.innerHTML = ''; running = true; stopReq = false; runBtn.disabled = true; stopBtn.hidden = false; state.textContent = 'Działa…';
+  Sk.globals = null; typed = []; showVars('program działa…');
+  clearInterval(vTimer); vTimer = setInterval(() => { try { showVars(pending ? 'czeka na input' : 'program działa…'); } catch (_) {} }, 250);
+  const code = getCode();
+  Sk.misceval.asyncToPromise(() => Sk.importMainWithBody('<stdin>', false, code, true), {
+    '*': () => { if (stopReq) throw 'STOP'; }
+  }).then(m => { if (m && m.$d) Sk.globals = m.$d; finish(null); }, e => finish(e));
+}
+
+// ---- Biblioteczka instrukcji ----
+const LIB = [
+  ['Wypisywanie i wczytywanie', [
+    ['print()', 'Wypisuje tekst na ekranie.', 'print("Cześć!")'],
+    ['print() ze zmienną', 'Wypisuje tekst i wartość zmiennej.', 'print("Wynik:", wynik)'],
+    ['input()', 'Pyta o tekst, np. imię.', 'imie = input("Jak masz na imię? ")'],
+    ['int(input())', 'Pyta o liczbę całkowitą.', 'liczba = int(input("Podaj liczbę: "))'],
+  ]],
+  ['Zmienne i liczby', [
+    ['Zmienna', 'Zapamiętuje wartość pod nazwą.', 'x = 5'],
+    ['Działania', 'Dodawanie, odejmowanie, mnożenie, dzielenie.', 'wynik = a + b\nwynik = a - b\nwynik = a * b\nwynik = a / b'],
+  ]],
+  ['Warunki', [
+    ['if', 'Robi coś tylko wtedy, gdy warunek jest prawdziwy.', 'if liczba > 10:\n    print("Duża liczba")'],
+    ['if / else', 'Jeśli tak – jedno, w przeciwnym razie – drugie.', 'if liczba > 10:\n    print("Duża liczba")\nelse:\n    print("Mała liczba")'],
+  ]],
+  ['Pętle', [
+    ['for', 'Powtarza kod kilka razy (tu 5 razy).', 'for i in range(5):\n    print(i)'],
+    ['while', 'Powtarza, dopóki warunek jest prawdziwy.', 'x = 0\nwhile x < 5:\n    print(x)\n    x = x + 1'],
+  ]],
+];
+
+const lib = $('lib'), libBtn = $('libBtn'), lq = $('lq'), cats = $('cats'), items = $('items'), toast = $('toast');
+let cat = 'Wszystkie';
+cats.innerHTML = ['Wszystkie', ...LIB.map(c => c[0])].map(c => `<button data-c="${esc(c)}" aria-pressed="${c === cat}">${esc(c)}</button>`).join('');
+let mine = [];
+const loadMine = () => { try { mine = JSON.parse(LS.get('py3-mylib:' + P.cur) || '[]') || []; } catch (_) { mine = []; } };
+loadMine();
+const saveMine = () => LS.set('py3-mylib:' + P.cur, JSON.stringify(mine));
+function renderLib() {
+  const q = lq.value.trim().toLowerCase();
+  let flat = [];
+  if (mode === 'mine') {
+    items.innerHTML = mine.length ? mine.map((it, k) => { flat.push(it[2]); return `<div class="it mine"><div class="it-top"><div><b>${esc(it[0])}</b>${it[1] ? `<p>${esc(it[1])}</p>` : ''}</div><button data-i="${flat.length - 1}">Wstaw</button></div><pre>${esc(it[2])}</pre><button class="rm" data-del="${k}">Usuń</button></div>`; }).join('') : '<div class="none">Nie masz jeszcze własnych instrukcji. Kliknij „+ Dodaj własną instrukcję”, żeby zapisać pierwszą.</div>';
+    items.flat = flat; return;
+  }
+  const html = LIB.filter(([c]) => cat === 'Wszystkie' || c === cat).map(([c, list]) => {
+    const f = list.filter(([n, d, code]) => !q || (n + ' ' + d + ' ' + code + ' ' + c).toLowerCase().includes(q));
+    if (!f.length) return '';
+    return `<h3>${esc(c)}</h3>` + f.map(it => { flat.push(it[2]); return `<div class="it"><div class="it-top"><div><b>${esc(it[0])}</b><p>${esc(it[1])}</p></div><button data-i="${flat.length - 1}">Wstaw</button></div><pre>${esc(it[2])}</pre></div>`; }).join('');
+  }).join('');
+  items.innerHTML = html || '<div class="none">Nic nie znaleziono. Spróbuj innego słowa.</div>';
+  items.flat = flat;
+}
+lq.addEventListener('input', renderLib);
+cats.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  cat = b.dataset.c;
+  cats.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+  renderLib();
+});
+const addForm = $('addForm'), addBtn = $('addBtn');
+let mode = 'basic';
+const myBtn = $('myBtn');
+function openLib(o, m) {
+  if (m) mode = m;
+  $('ltitle').textContent = mode === 'mine' ? 'Moje instrukcje' : 'Podstawowe instrukcje';
+  $('addBox').hidden = mode !== 'mine';
+  if (mode !== 'mine') { addForm.hidden = true; addBtn.hidden = false; }
+  if (o) { renderLib(); items.scrollTop = 0; }
+  lib.classList.toggle('open', o); lib.setAttribute('aria-hidden', !o);
+  libBtn.setAttribute('aria-expanded', o && mode === 'basic'); myBtn.setAttribute('aria-expanded', o && mode === 'mine');
+  
+}
+const toggle = m => openLib(!(lib.classList.contains('open') && mode === m), m);
+libBtn.addEventListener('click', () => toggle('basic'));
+myBtn.addEventListener('click', () => toggle('mine'));
+$('libClose').addEventListener('click', () => openLib(false));
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && lib.classList.contains('open')) openLib(false); });
+
+function insertCode(code) {
+  const lines = code.split('\n');
+  if (cm) {
+    const cur = cm.getCursor('from'), line = cm.getLine(cur.line), before = line.slice(0, cur.ch);
+    const blank = !before.trim();
+    const ind = blank ? before : line.match(/^\s*/)[0];
+    let text = lines.map((l, i) => (i === 0 && blank) ? l : (l ? ind + l : l)).join('\n');
+    if (!blank) text = '\n' + text;
+    cm.replaceSelection(text + '\n' + ind, 'end');
+    cm.focus();
+  } else {
+    const t = $('code'), s = t.selectionStart;
+    t.setRangeText(code + '\n', s, t.selectionEnd, 'end'); t.focus(); save();
+  }
+  toast.textContent = 'Wstawiono do kodu';
+  toast.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => toast.classList.remove('show'), 1400);
+  if (window.innerWidth <= 820) openLib(false);
+}
+items.addEventListener('click', e => {
+  const b = e.target.closest('button[data-i]'); if (b) { insertCode(items.flat[+b.dataset.i]); return; }
+  const d = e.target.closest('button[data-del]');
+  if (d) {
+    if (!d.classList.contains('sure')) { d.classList.add('sure'); d.textContent = 'Na pewno? Kliknij jeszcze raz'; setTimeout(() => { d.classList.remove('sure'); d.textContent = 'Usuń'; }, 3000); return; }
+    mine.splice(+d.dataset.del, 1); saveMine(); renderLib();
+  }
+});
+addBtn.addEventListener('click', () => {
+  const sel = cm ? cm.getSelection() : '';
+  $('fn').value = ''; $('fd').value = ''; $('fc').value = sel.replace(/\s+$/, '');
+  addForm.hidden = false; addBtn.hidden = true; $('fn').focus();
+});
+$('fcancel').addEventListener('click', () => { addForm.hidden = true; addBtn.hidden = false; });
+addForm.addEventListener('submit', e => {
+  e.preventDefault();
+  const n = $('fn').value.trim(), c = $('fc').value.replace(/\s+$/, '');
+  if (!n || !c.trim()) return;
+  mine.unshift([n, $('fd').value.trim(), c]); saveMine();
+  addForm.hidden = true; addBtn.hidden = false; renderLib();
+  items.scrollTop = 0;
+  toast.textContent = 'Zapisano instrukcję'; toast.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => toast.classList.remove('show'), 1400);
+});
+$('fc').addEventListener('keydown', e => { if (e.key === 'Tab') { e.preventDefault(); const t = e.target, p = t.selectionStart; t.setRangeText('    ', p, t.selectionEnd, 'end'); } });
+
+const delBtn = $('del');
+delBtn.addEventListener('click', () => {
+  if (!delBtn.classList.contains('sure')) {
+    delBtn.classList.add('sure'); delBtn.textContent = 'Na pewno? Kliknij jeszcze raz';
+    clearTimeout(delBtn.t); delBtn.t = setTimeout(() => { delBtn.classList.remove('sure'); delBtn.textContent = 'Usuń kod'; }, 3000);
+    return;
+  }
+  clearTimeout(delBtn.t); delBtn.classList.remove('sure'); delBtn.textContent = 'Usuń kod';
+  if (cm) { cm.setValue(''); cm.focus(); } else { $('code').value = ''; $('code').focus(); }
+  save();
+  toast.textContent = 'Kod usunięty (Ctrl+Z przywraca)';
+  toast.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => toast.classList.remove('show'), 2200);
+});
+
+// ---- Profile UI ----
+const profDlg = $('profDlg'), plist = $('plist');
+function updateProf() { const p = curP(); $('profName').textContent = p.name; $('profDot').style.background = p.c; }
+function renderProfiles() {
+  plist.innerHTML = P.list.map(p => `<div class="prow"><button class="pick" data-id="${esc(p.id)}" aria-current="${p.id === P.cur}"><i class="dot" style="background:${esc(p.c)}"></i>${esc(p.name)}${p.id === P.cur ? '<small>teraz</small>' : ''}</button>${P.list.length > 1 ? `<button class="pdel" data-del="${esc(p.id)}" aria-label="Usuń profil ${esc(p.name)}">Usuń</button>` : ''}</div>`).join('');
+}
+function showToast(t) { toast.textContent = t; toast.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => toast.classList.remove('show'), 1600); }
+function switchProfile(id) {
+  if (running) { showToast('Najpierw zatrzymaj program'); return; }
+  save(); P.cur = id; saveP();
+  const c = LS.get('py3-code:' + id);
+  setCode(c !== null ? c : START_CODE); save();
+  if (cm) cm.clearHistory();
+  loadMine(); if (lib.classList.contains('open')) renderLib();
+  out.innerHTML = '<span class="sys">Cześć, ' + esc(curP().name) + '! Kliknij ▶ Uruchom, żeby odpalić program.</span>';
+  updateProf(); renderProfiles();
+}
+$('profBtn').addEventListener('click', () => { renderProfiles(); profDlg.hidden = false; });
+const closeProf = () => { profDlg.hidden = true; };
+$('pclose').addEventListener('click', closeProf);
+profDlg.addEventListener('click', e => { if (e.target === profDlg) closeProf(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !profDlg.hidden) closeProf(); });
+plist.addEventListener('click', e => {
+  const pk = e.target.closest('.pick');
+  if (pk) { if (pk.dataset.id !== P.cur) { switchProfile(pk.dataset.id); showToast('Profil: ' + curP().name); } closeProf(); return; }
+  const d = e.target.closest('.pdel'); if (!d) return;
+  if (!d.classList.contains('sure')) { d.classList.add('sure'); d.textContent = 'Na pewno?'; setTimeout(() => { d.classList.remove('sure'); d.textContent = 'Usuń'; }, 3000); return; }
+  const id = d.dataset.del;
+  if (id === P.cur && running) { showToast('Najpierw zatrzymaj program'); return; }
+  P.list = P.list.filter(p => p.id !== id);
+  LS.del('py3-code:' + id); LS.del('py3-mylib:' + id);
+  if (id === P.cur) switchProfile(P.list[0].id); else { saveP(); renderProfiles(); }
+});
+$('padd').addEventListener('submit', e => {
+  e.preventDefault();
+  const n = $('pname').value.trim(); if (!n) return;
+  if (P.list.length >= 8) { showToast('Może być najwyżej 8 profili'); return; }
+  P.n = (P.n || P.list.length) + 1;
+  const p = { id: 'p' + P.n + '_' + Date.now().toString(36), name: n, c: COLORS[P.list.length % COLORS.length] };
+  P.list.push(p); saveP(); $('pname').value = '';
+  switchProfile(p.id); closeProf(); showToast('Nowy profil: ' + n);
+});
+updateProf();
+
+runBtn.addEventListener('click', start);
+stopBtn.addEventListener('click', () => {
+  stopReq = true;
+  if (pending) { const p = pending; p.inp.remove(); pending = null; p.resolve(''); }
+});
+// Matrix
+{
+  const cv = $('matrix'), ctx = cv.getContext && cv.getContext('2d');
+  const CH = 'アイウエオカキクケコサシスセソ0123456789ABCDEF<>/{}=+*#$';
+  let cols = [], fs = 14;
+  const size = () => { const r = cv.getBoundingClientRect(); cv.width = r.width; cv.height = r.height; cols = Array(Math.ceil(r.width / fs)).fill(0).map(() => Math.random() * -20); };
+  if (ctx && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    size(); new ResizeObserver(size).observe(cv);
+    setInterval(() => {
+      ctx.fillStyle = 'rgba(0,0,0,.12)'; ctx.fillRect(0, 0, cv.width, cv.height);
+      ctx.fillStyle = '#00ff66'; ctx.font = fs + 'px monospace';
+      cols.forEach((y, i) => {
+        ctx.fillText(CH[Math.floor(Math.random() * CH.length)], i * fs, y * fs);
+        cols[i] = (y * fs > cv.height && Math.random() > .95) ? 0 : y + 1;
+      });
+    }, 70);
+  }
+}
+boot();
+$('clear').addEventListener('click', () => { if (!running) out.innerHTML = ''; });
+}
+</script>
+</body>
+</html>
